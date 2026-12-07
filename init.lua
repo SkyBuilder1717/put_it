@@ -179,7 +179,11 @@ local function register_put_entity(kind, cfg)
 				return
 			end
 			local n = self.normal
-			local support = vector.round({x = pos.x - n.x * 0.25, y = pos.y - n.y * 0.25, z = pos.z - n.z * 0.25})
+			local support = vector.round({
+				x = pos.x - n.x * 0.01,
+				y = pos.y - n.y * 0.01,
+				z = pos.z - n.z * 0.01
+			})
 			local node = core.get_node_or_nil(support)
 			if not node then
 				return
@@ -197,16 +201,13 @@ for kind, cfg in pairs(models) do
 	register_put_entity(kind, cfg)
 end
 
-local function find_hit_point(placer, under)
+local function find_hit_point(placer, under, above)
 	local eye = placer:get_pos()
 	eye.y = eye.y + (placer:get_properties().eye_height or 1.47)
 	local tip = vector.add(eye, vector.multiply(placer:get_look_dir(), 10))
 	for hit in core.raycast(eye, tip, false, false) do
-		if hit.type == "node" then
-			if vector.equals(hit.under, under) then
-				return hit.intersection_point
-			end
-			return nil
+		if hit.type == "node" and vector.equals(hit.under, under) and vector.equals(hit.above, above) then
+			return hit.intersection_point
 		end
 	end
 end
@@ -251,13 +252,13 @@ function put_it.place(itemstack, placer, pointed)
 
 	local pos = {x = under.x + normal.x * 0.5, y = under.y + normal.y * 0.5, z = under.z + normal.z * 0.5}
 	if put_it.offset then
-		local hit = find_hit_point(placer, under)
-		if hit then
-			for _, axis in ipairs({"x", "y", "z"}) do
-				if normal[axis] == 0 then
-					local c = under[axis]
-					pos[axis] = math.min(math.max(hit[axis], c - 0.5 + put_it.offset_margin), c + 0.5 - put_it.offset_margin)
-				end
+		local hit = find_hit_point(placer, under, above)
+		for _, axis in ipairs({"x", "y", "z"}) do
+			if normal[axis] ~= 0 then
+				if hit then pos[axis] = hit[axis] end
+			elseif put_it.offset and hit then
+				local c = under[axis]
+				pos[axis] = math.min(math.max(hit[axis], c - 0.5 + put_it.offset_margin), c + 0.5 - put_it.offset_margin)
 			end
 		end
 	end
