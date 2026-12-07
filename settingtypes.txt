@@ -1,0 +1,24 @@
+# Place the item with whole stack once
+put_it.place_whole_stack (Whole stack once) bool true
+
+# If disabled, placeable will be only items
+put_it.place_nodes (Place nodes) bool true
+ 
+# Items can be placed on the walls and the ceiling
+put_it.place_anywhere (Place anywhere) bool true
+ 
+# Items can be placed not only on the center, but through players look point
+put_it.offset (Offset) bool false
+ 
+# Item rotation basing on the player's look point:
+#
+# * none
+# doesn't rotate at all
+#
+# * 90
+# rotates to the player, but rounded (90 degress per step)
+#
+# * 360
+# rotates to the player at any angle
+put_it.rotate (Rotate) enum 90 none,90,360
+ 
