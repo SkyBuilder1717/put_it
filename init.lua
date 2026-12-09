@@ -11,74 +11,32 @@ if put_it.rotate ~= "none" and put_it.rotate ~= "90" and put_it.rotate ~= "360" 
 	put_it.rotate = "90"
 end
 
-local unknown = "unknown_node.png"
+local block_size = 0.35
+local item_size = 0.5
 
-local models = {
-	item = {
-		mesh = "put_it_item.obj",
-		size = 10,
-		half_height = 0.1,
-		flat = true
-	},
-	block = {
-		mesh = "put_it_block.obj",
-		size = 10,
-		half_height = 0.25,
-		flat = false
-	}
-}
-
-local full_nodes = {
+local solid_nodes = {
 	normal = true,
 	glasslike = true,
+	glasslike_framed = true,
+	glasslike_framed_optional = true,
 	allfaces = true,
-	allfaces_optional = true
+	allfaces_optional = true,
+	nodebox = true,
+	mesh = true
 }
 
-local function tile_name(tile)
-	if type(tile) == "table" then
-		return tile.name or tile.image
-	end
-	return tile
-end
-
 function put_it.kind_for(def)
-	if def and def.type == "node" and full_nodes[def.drawtype] then
+	if def and def.type == "node" and solid_nodes[def.drawtype]
+			and (not def.wield_image or def.wield_image == "") then
 		return "block"
 	end
 	return "item"
 end
 
-local function item_texture(def)
-	if def.inventory_image and def.inventory_image ~= "" then
-		return def.inventory_image
-	end
-	if def.wield_image and def.wield_image ~= "" then
-		return def.wield_image
-	end
-	return (def.tiles and tile_name(def.tiles[1])) or unknown
-end
-
-local function block_textures(def)
-	local tiles = def.tiles or {}
-	local out = {}
-	for i = 1, 6 do
-		out[i] = tile_name(tiles[i] or tiles[#tiles]) or unknown
-	end
-	return out
-end
-
-local function textures_for(kind, stack)
-	local def = core.registered_items[stack:get_name()]
-	if not def then
-		return kind == "block"
-			and {unknown, unknown, unknown, unknown, unknown, unknown}
-			or {unknown}
-	end
-	if kind == "block" then
-		return block_textures(def)
-	end
-	return {item_texture(def)}
+local function shape_for(kind)
+	local size = kind == "block" and block_size or item_size
+	local half_height = kind == "block" and size / 2 + 0.085 or size / 11
+	return size, half_height
 end
 
 local function is_put_it_entity(obj)
@@ -103,26 +61,19 @@ local function calc_rotation(normal, placer)
 	return {x = (normal.y > 0) and 0 or math.pi, y = yaw, z = 0}
 end
 
-local function register_put_entity(kind, cfg)
-	local hw, hh = 0.5, cfg.half_height
-
-	core.register_entity("put_it:" .. kind, {
+local function register_put_entity(entity_kind)
+	core.register_entity("put_it:" .. entity_kind, {
 		initial_properties = {
 			physical = false,
 			pointable = true,
-			visual = "mesh",
-			mesh = cfg.mesh,
-			textures = {unknown},
-			visual_size = {x = cfg.size, y = cfg.size, z = cfg.size},
-			selectionbox = {-hw, -hh, -hw, hw, hh, hw},
-			rotate_selectionbox = true,
-			use_texture_alpha = cfg.flat,
-			backface_culling = not cfg.flat,
+			visual = "wielditem",
+			wield_item = "",
 			static_save = true
 		},
 		item_str = nil,
 		rot = {x = 0, y = 0, z = 0},
 		normal = {x = 0, y = 1, z = 0},
+		_lift = 0,
 		on_activate = function(self, staticdata)
 			local data
 			if staticdata and staticdata ~= "" then
@@ -136,13 +87,38 @@ local function register_put_entity(kind, cfg)
 			self.item_str = stack:to_string()
 			self.normal = data.normal or {x = 0, y = 1, z = 0}
 			self.rot = data.rot or {x = 0, y = data.yaw or 0, z = 0}
+
+			local def = stack:get_definition()
+			local kind = put_it.kind_for(def)
+			local size, half = shape_for(kind)
+			self._lift = half
+
+			local v = data.v or 1
+			if v < 4 then
+				local old_lift = (v == 3 and entity_kind == "block") and block_size / 2 or 0
+				self.object:set_pos(vector.add(self.object:get_pos(), vector.multiply(self.normal, half - old_lift)))
+			end
+
+			local rot = {x = self.rot.x, y = self.rot.y, z = self.rot.z}
+			if kind == "item" then
+				rot.x = rot.x - quarter
+			end
+
+			local hw = size / 2
 			self.object:set_armor_groups({immortal = 1})
-			self.object:set_rotation(self.rot)
-			self.object:set_properties({textures = textures_for(kind, stack)})
+			self.object:set_rotation(rot)
+			self.object:set_properties({
+				wield_item = self.item_str,
+				visual_size = {x = size, y = size, z = size},
+				selectionbox = kind == "block"
+					and {-hw, -hw, -hw, hw, hw, hw, rotate = true}
+					or {-hw, -hw, -half, hw, hw, half, rotate = true},
+				glow = def.light_source or 0
+			})
 		end,
 		get_staticdata = function(self)
 			return core.serialize({
-				v = 2,
+				v = 4,
 				item = self.item_str,
 				rot = self.rot,
 				normal = self.normal,
@@ -179,10 +155,11 @@ local function register_put_entity(kind, cfg)
 				return
 			end
 			local n = self.normal
+			local depth = self._lift + 0.01
 			local support = vector.round({
-				x = pos.x - n.x * 0.01,
-				y = pos.y - n.y * 0.01,
-				z = pos.z - n.z * 0.01
+				x = pos.x - n.x * depth,
+				y = pos.y - n.y * depth,
+				z = pos.z - n.z * depth
 			})
 			local node = core.get_node_or_nil(support)
 			if not node then
@@ -197,9 +174,9 @@ local function register_put_entity(kind, cfg)
 	})
 end
 
-for kind, cfg in pairs(models) do
-	register_put_entity(kind, cfg)
-end
+-- legacy
+register_put_entity("item")
+register_put_entity("block")
 
 local function find_hit_point(placer, under, above)
 	local eye = placer:get_pos()
@@ -250,18 +227,21 @@ function put_it.place(itemstack, placer, pointed)
 		return itemstack
 	end
 
+	local size, lift = shape_for(kind)
 	local pos = {x = under.x + normal.x * 0.5, y = under.y + normal.y * 0.5, z = under.z + normal.z * 0.5}
 	if put_it.offset then
 		local hit = find_hit_point(placer, under, above)
+		local margin = math.max(put_it.offset_margin, size / 2)
 		for _, axis in ipairs({"x", "y", "z"}) do
 			if normal[axis] ~= 0 then
 				if hit then pos[axis] = hit[axis] end
-			elseif put_it.offset and hit then
+			elseif hit then
 				local c = under[axis]
-				pos[axis] = math.min(math.max(hit[axis], c - 0.5 + put_it.offset_margin), c + 0.5 - put_it.offset_margin)
+				pos[axis] = math.min(math.max(hit[axis], c - 0.5 + margin), c + 0.5 - margin)
 			end
 		end
 	end
+	pos = vector.add(pos, vector.multiply(normal, lift))
 
 	for _, obj in ipairs(core.get_objects_inside_radius(pos, 0.3)) do
 		if is_put_it_entity(obj) then
@@ -271,7 +251,7 @@ function put_it.place(itemstack, placer, pointed)
 
 	local stack = put_it.whole and ItemStack(itemstack) or itemstack:peek_item(1)
 	local data = core.serialize({
-		v = 2,
+		v = 4,
 		item = stack:to_string(),
 		rot = calc_rotation(normal, placer),
 		normal = normal
